@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>pwgen // CLI Password Generator</title>
+  <style>
+    :root {
+      --bg: #05080a;
+      --surface: #0b1116;
+      --panel: #0f171e;
+      --border: #1f332c;
+      --text: #d7fce8;
+      --muted: #6c9c87;
+      --green: #00ff9c;
+      --cyan: #38e8ff;
+      --amber: #ffbe3b;
+      --red: #ff4d6d;
+      --glow: 0 0 18px rgba(0, 255, 156, 0.14);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+    }
+
+    body {
+      background:
+        radial-gradient(circle at 20% 20%, rgba(0, 255, 156, 0.06), transparent 40%),
+        radial-gradient(circle at 80% 80%, rgba(56, 232, 255, 0.05), transparent 40%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 1rem;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0.015) 0px,
+        rgba(255, 255, 255, 0.015) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      z-index: 10;
+    }
+
+    .terminal {
+      width: 100%;
+      max-width: 520px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: var(--glow), 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    .titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.6rem 0.9rem;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .dots {
+      display: flex;
+      gap: 0.4rem;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+    .dot.r { background: #ff5f56; }
+    .dot.y { background: #ffbd2e; }
+    .dot.g { background: #27c93f; }
+
+    .body {
+      padding: 1.25rem;
+    }
+
+    .prompt-header {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 1rem;
+    }
+
+    .prompt-header .user { color: var(--green); }
+    .prompt-header .cmd { color: var(--cyan); }
+
+    .cursor {
+      display: inline-block;
+      width: 8px;
+      height: 1em;
+      background: var(--green);
+      vertical-align: -2px;
+      margin-left: 2px;
+      animation: blink 1s steps(1) infinite;
+    }
+
+    @keyframes blink {
+      50% { opacity: 0; }
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+      margin-bottom: 1.1rem;
+    }
+
+    .tab {
+      background: var(--panel);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.55rem 0.6rem;
+      font-size: 0.84rem;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+
+    .tab:hover {
+      color: var(--text);
+      border-color: var(--muted);
+    }
+
+    .tab.active {
+      color: var(--green);
+      border-color: var(--green);
+      background: rgba(0, 255, 156, 0.08);
+    }
+
+    .output-box {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: #040709;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--green);
+      border-radius: 6px;
+      padding: 0.7rem 0.75rem;
+      margin-bottom: 0.65rem;
+    }
+
+    #password {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--green);
+      font-size: 0.96rem;
+      letter-spacing: 0.03em;
+      outline: none;
+      min-width: 0;
+    }
+
+    .copy-btn {
+      background: transparent;
+      color: var(--cyan);
+      border: 1px solid rgba(56, 232, 255, 0.35);
+      border-radius: 4px;
+      padding: 0.3rem 0.6rem;
+      font-size: 0.78rem;
+      cursor: pointer;
+      transition: background 0.15s;
+      white-space: nowrap;
+    }
+
+    .copy-btn:hover {
+      background: rgba(56, 232, 255, 0.15);
+    }
+
+    .status-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 1.15rem;
+    }
+
+    #strength-ascii {
+      letter-spacing: 0.05em;
+      font-weight: 600;
+    }
+
+    .panel {
+      display: none;
+      border-top: 1px dashed var(--border);
+      padding-top: 1rem;
+    }
+
+    .panel.active {
+      display: block;
+    }
+
+    .control {
+      margin-bottom: 1rem;
+    }
+
+    .label-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      margin-bottom: 0.4rem;
+      color: var(--text);
+    }
+
+    .label-row .val {
+      color: var(--cyan);
+      font-weight: 600;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--green);
+      cursor: pointer;
+    }
+
+    textarea,
+    select {
+      width: 100%;
+      background: #040709;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.65rem 0.75rem;
+      font-size: 0.84rem;
+      outline: none;
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 78px;
+      line-height: 1.45;
+    }
+
+    textarea:focus,
+    select:focus {
+      border-color: var(--cyan);
+    }
+
+    .hint {
+      font-size: 0.73rem;
+      color: var(--muted);
+      margin-top: 0.35rem;
+      line-height: 1.4;
+    }
+
+    .picked-tags {
+      font-size: 0.73rem;
+      color: var(--cyan);
+      margin-top: 0.35rem;
+      min-height: 1rem;
+    }
+
+    .options {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.55rem;
+      margin-bottom: 1.1rem;
+    }
+
+    .option {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-size: 0.8rem;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .option input[type="checkbox"] {
+      accent-color: var(--green);
+      cursor: pointer;
+    }
+
+    .error {
+      color: var(--red);
+      font-size: 0.78rem;
+      min-height: 1.1rem;
+      margin-bottom: 0.6rem;
+    }
+
+    .generate-btn {
+      width: 100%;
+      background: rgba(0, 255, 156, 0.12);
+      color: var(--green);
+      border: 1px solid var(--green);
+      border-radius: 6px;
+      padding: 0.7rem;
+      font-size: 0.88rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+    }
+
+    .generate-btn:hover {
+      background: var(--green);
+      color: #03150e;
+      box-shadow: 0 0 16px rgba(0, 255, 156, 0.4);
+    }
+
+    .footer-note {
+      margin-top: 0.9rem;
+      font-size: 0.72rem;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    @media (max-width: 440px) {
+      .options {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="terminal">
+    <div class="titlebar">
+      <div class="dots">
+        <span class="dot r"></span>
+        <span class="dot y"></span>
+        <span class="dot g"></span>
+      </div>
+      <span>pwgen — terminal</span>
+      <span>local</span>
+    </div>
+
+    <div class="body">
+      <div class="prompt-header">
+        <span class="user">dev@local:~$</span>
+        <span class="cmd">pwgen --mode=<span id="mode-flag">random</span></span><span class="cursor"></span>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" data-mode="random" role="tab" aria-selected="true">1. Random</button>
+        <button type="button" class="tab" data-mode="meaningful" role="tab" aria-selected="false">2. Meaningful</button>
+      </div>
+
+      <div class="output-box">
+        <input type="text" id="password" readonly aria-label="Generated password" />
+        <button type="button" class="copy-btn" id="copy-btn">[COPY]</button>
+      </div>
+
+      <div class="status-line">
+        <span>Strength: <strong id="strength-label">—</strong> (<span id="char-count">0</span> chars)</span>
+        <span id="strength-ascii">[░░░░░░░░░░]</span>
+      </div>
+
+      <!-- Random Mode -->
+      <section id="panel-random" class="panel active">
+        <div class="control">
+          <div class="label-row">
+            <label for="length">Password length (6–32)</label>
+            <span class="val" id="length-val">16 chars</span>
+          </div>
+          <input type="range" id="length" min="6" max="32" value="16" />
+        </div>
+
+        <div class="options">
+          <label class="option"><input type="checkbox" id="uppercase" checked /> Uppercase (A–Z)</label>
+          <label class="option"><input type="checkbox" id="lowercase" checked /> Lowercase (a–z)</label>
+          <label class="option"><input type="checkbox" id="numbers" checked /> Numbers (0–9)</label>
+          <label class="option"><input type="checkbox" id="symbols" checked /> Symbols (!@#$)</label>
+        </div>
+      </section>
+
+      <!-- Meaningful Mode -->
+      <section id="panel-meaningful" class="panel">
+        <div class="control">
+          <div class="label-row">
+            <label for="description">Describe anything (no limit)</label>
+            <span class="val" id="word-info">0 keywords found</span>
+          </div>
+          <textarea id="description" placeholder="Write a full sentence or story... e.g. I love late night coding in my hostel with cold coffee and rainy weather"></textarea>
+          <p class="hint">It automatically extracts meaningful words and picks fresh ones randomly on every generate.</p>
+          <p class="picked-tags" id="picked-tags"></p>
+        </div>
+
+        <div class="control">
+          <div class="label-row">
+            <label for="m-max-len">Output password limit (8–32)</label>
+            <span class="val" id="m-max-len-val">20 chars</span>
+          </div>
+          <input type="range" id="m-max-len" min="8" max="32" value="20" />
+        </div>
+
+        <div class="control">
+          <div class="label-row">
+            <label for="separator">Word separator</label>
+          </div>
+          <select id="separator">
+            <option value="-">Hyphen (-)</option>
+            <option value="_">Underscore (_)</option>
+            <option value=".">Dot (.)</option>
+            <option value="">None (Join words)</option>
+          </select>
+        </div>
+
+        <div class="options">
+          <label class="option"><input type="checkbox" id="m-capitalize" checked /> Capitalize words</label>
+          <label class="option"><input type="checkbox" id="m-number" checked /> Add 2-digit number</label>
+          <label class="option"><input type="checkbox" id="m-symbol" checked /> Add 1 symbol</label>
+          <label class="option"><input type="checkbox" id="m-leetspeak" /> Swap letters (a→@, e→3)</label>
+        </div>
+      </section>
+
+      <div class="error" id="error" role="alert"></div>
+
+      <button type="button" class="generate-btn" id="generate-btn">&gt; GENERATE PASSWORD</button>
+
+      <p class="footer-note">Powered by crypto.getRandomValues() // runs offline in browser</p>
+    </div>
+  </main>
+
+  <script>
+    const CHARSETS = {
+      uppercase: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+      lowercase: "abcdefghijklmnopqrstuvwxyz",
+      numbers: "0123456789",
+      symbols: "!@#$%^&*()-_=+[]{}|;:,.<>?"
+    };
+
+    // Common filler words to ignore when reading long descriptions
+    const STOP_WORDS = new Set([
+      "a", "an", "the", "and", "or", "but", "in", "on", "at", "to", "for", "of", "with", "by", "from",
+      "is", "are", "was", "were", "be", "been", "being", "am", "do", "does", "did", "have", "has", "had",
+      "my", "your", "his", "her", "our", "their", "its", "me", "you", "him", "them", "we", "they", "it",
+      "i", "like", "love", "want", "need", "make", "create", "password", "about", "that", "this", "these",
+      "those", "very", "just", "really", "also", "then", "than", "when", "where", "who", "what", "which",
+      "into", "over", "under", "some", "any", "all", "can", "will", "would", "could", "should", "much"
+    ]);
+
+    // Related-word hints if the user writes a very short description
+    const RELATED_WORDS = {
+      code: ["logic", "byte", "kernel", "syntax", "stack"],
+      coding: ["logic", "byte", "kernel", "syntax", "stack"],
+      coffee: ["brew", "roast", "aroma", "espresso"],
+      rain: ["storm", "cloud", "mist", "thunder"],
+      rainy: ["storm", "cloud", "mist", "thunder"],
+      night: ["midnight", "shadow", "lunar", "quiet"],
+      music: ["beat", "rhythm", "echo", "bass"],
+      travel: ["route", "atlas", "horizon", "quest"],
+      game: ["pixel", "level", "spawn", "turbo"],
+      gym: ["iron", "pulse", "rep", "power"]
+    };
+
+    const FALLBACK_WORDS = ["nova", "orbit", "pulse", "spark", "drift", "echo", "vector", "cipher"];
+    const LEET_MAP = { a: "@", e: "3", i: "1", o: "0", s: "$" };
+    const MEANINGFUL_SYMBOLS = "!@#$%&*?";
+
+    let currentMode = "random";
+
+    const tabs = document.querySelectorAll(".tab");
+    const panelRandom = document.getElementById("panel-random");
+    const panelMeaningful = document.getElementById("panel-meaningful");
+    const modeFlag = document.getElementById("mode-flag");
+
+    const passwordEl = document.getElementById("password");
+    const copyBtn = document.getElementById("copy-btn");
+    const strengthLabel = document.getElementById("strength-label");
+    const strengthAscii = document.getElementById("strength-ascii");
+    const charCountEl = document.getElementById("char-count");
+    const errorEl = document.getElementById("error");
+    const generateBtn = document.getElementById("generate-btn");
+
+    // Random inputs
+    const lengthEl = document.getElementById("length");
+    const lengthValEl = document.getElementById("length-val");
+    const toggles = {
+      uppercase: document.getElementById("uppercase"),
+      lowercase: document.getElementById("lowercase"),
+      numbers: document.getElementById("numbers"),
+      symbols: document.getElementById("symbols")
+    };
+
+    // Meaningful inputs
+    const descriptionEl = document.getElementById("description");
+    const wordInfoEl = document.getElementById("word-info");
+    const pickedTagsEl = document.getElementById("picked-tags");
+    const mMaxLenEl = document.getElementById("m-max-len");
+    const mMaxLenValEl = document.getElementById("m-max-len-val");
+    const separatorEl = document.getElementById("separator");
+    const mCapitalize = document.getElementById("m-capitalize");
+    const mNumber = document.getElementById("m-number");
+    const mSymbol = document.getElementById("m-symbol");
+    const mLeetspeak = document.getElementById("m-leetspeak");
+
+    function secureRandomInt(max) {
+      const array = new Uint32Array(1);
+      crypto.getRandomValues(array);
+      return array[0] % max;
+    }
+
+    function shuffle(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = secureRandomInt(i + 1);
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function extractMeaningfulKeywords(text) {
+      const raw = text
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length >= 2);
+
+      const meaningful = raw.filter((w) => !STOP_WORDS.has(w));
+      const unique = [...new Set(meaningful.length > 0 ? meaningful : raw)];
+
+      // Rank slightly higher for descriptive words (4-10 letters)
+      return unique.sort((a, b) => {
+        const aScore = a.length >= 4 && a.length <= 10 ? 1 : 0;
+        const bScore = b.length >= 4 && b.length <= 10 ? 1 : 0;
+        return bScore - aScore;
+      });
+    }
+
+    function updateKeywordCount() {
+      const keywords = extractMeaningfulKeywords(descriptionEl.value);
+      wordInfoEl.textContent = `${keywords.length} keyword${keywords.length === 1 ? "" : "s"} found`;
+      return keywords;
+    }
+
+    function buildSmartPool(keywords) {
+      const pool = [...keywords];
+
+      // If description is very short, mix in a related or theme word
+      if (pool.length < 3) {
+        const extras = [];
+        for (const w of keywords) {
+          if (RELATED_WORDS[w]) {
+            extras.push(...RELATED_WORDS[w]);
+          }
+        }
+        const extraPool = shuffle(extras.length > 0 ? extras : FALLBACK_WORDS);
+        for (const ex of extraPool) {
+          if (!pool.includes(ex)) pool.push(ex);
+          if (pool.length >= 4) break;
+        }
+      }
+
+      return pool;
+    }
+
+    function generateRandomPassword() {
+      const length = Number(lengthEl.value);
+      const activeSets = Object.keys(toggles)
+        .filter((key) => toggles[key].checked)
+        .map((key) => CHARSETS[key]);
+
+      if (activeSets.length === 0) {
+        errorEl.textContent = "Please select at least one character type.";
+        passwordEl.value = "";
+        updateStrength("");
+        return;
+      }
+
+      errorEl.textContent = "";
+      const fullPool = activeSets.join("");
+      const chars = activeSets.map((set) => set[secureRandomInt(set.length)]);
+
+      while (chars.length < length) {
+        chars.push(fullPool[secureRandomInt(fullPool.length)]);
+      }
+
+      const result = shuffle(chars).join("");
+      passwordEl.value = result;
+      updateStrength(result);
+    }
+
+    function applyLightLeet(word) {
+      return word
+        .split("")
+        .map((ch) => (LEET_MAP[ch] && secureRandomInt(100) < 40 ? LEET_MAP[ch] : ch))
+        .join("");
+    }
+
+    function generateMeaningfulPassword() {
+      const keywords = updateKeywordCount();
+
+      if (keywords.length === 0) {
+        errorEl.textContent = "Write a short description or sentence above.";
+        pickedTagsEl.textContent = "";
+        passwordEl.value = "";
+        updateStrength("");
+        return;
+      }
+
+      errorEl.textContent = "";
+      const maxLen = Number(mMaxLenEl.value);
+      const sep = separatorEl.value;
+
+      const suffix =
+        (mNumber.checked ? sep + (10 + secureRandomInt(90)) : "") +
+        (mSymbol.checked ? MEANINGFUL_SYMBOLS[secureRandomInt(MEANINGFUL_SYMBOLS.length)] : "");
+
+      const budget = Math.max(4, maxLen - suffix.length);
+
+      // Randomly pick words from the full description pool
+      const pool = shuffle(buildSmartPool(keywords));
+      const usedRaw = [];
+      const formattedPicked = [];
+      let currentLen = 0;
+
+      for (const rawWord of pool) {
+        let word = rawWord;
+        if (mCapitalize.checked) {
+          word = word.charAt(0).toUpperCase() + word.slice(1);
+        }
+        if (mLeetspeak.checked) {
+          word = applyLightLeet(word);
+        }
+
+        const addedLen = (formattedPicked.length > 0 ? sep.length : 0) + word.length;
+        if (currentLen + addedLen <= budget) {
+          usedRaw.push(rawWord);
+          formattedPicked.push(word);
+          currentLen += addedLen;
+        }
+        if (formattedPicked.length >= 4) break;
+      }
+
+      // Fallback if single word is longer than budget
+      if (formattedPicked.length === 0) {
+        let word = pool[0].slice(0, budget);
+        if (mCapitalize.checked) {
+          word = word.charAt(0).toUpperCase() + word.slice(1);
+        }
+        usedRaw.push(pool[0]);
+        formattedPicked.push(word);
+      }
+
+      const result = (formattedPicked.join(sep) + suffix).slice(0, maxLen);
+      passwordEl.value = result;
+      pickedTagsEl.textContent = `Used: [ ${usedRaw.join(" · ")} ]`;
+      updateStrength(result);
+    }
+
+    function updateStrength(pwd) {
+      charCountEl.textContent = pwd.length;
+
+      if (!pwd) {
+        strengthLabel.textContent = "NONE";
+        strengthLabel.style.color = "var(--muted)";
+        strengthAscii.textContent = "[░░░░░░░░░░]";
+        strengthAscii.style.color = "var(--muted)";
+        return;
+      }
+
+      let score = 0;
+      if (pwd.length >= 8) score++;
+      if (pwd.length >= 12) score++;
+      if (pwd.length >= 16) score++;
+      if (/[a-z]/.test(pwd)) score++;
+      if (/[A-Z]/.test(pwd)) score++;
+      if (/[0-9]/.test(pwd)) score++;
+      if (/[^A-Za-z0-9]/.test(pwd)) score++;
+
+      const filled = Math.min(10, Math.round((score / 7) * 10));
+      strengthAscii.textContent = "[" + "█".repeat(filled) + "░".repeat(10 - filled) + "]";
+
+      if (score <= 3) {
+        strengthLabel.textContent = "WEAK";
+        strengthLabel.style.color = "var(--red)";
+        strengthAscii.style.color = "var(--red)";
+      } else if (score <= 5) {
+        strengthLabel.textContent = "MEDIUM";
+        strengthLabel.style.color = "var(--amber)";
+        strengthAscii.style.color = "var(--amber)";
+      } else {
+        strengthLabel.textContent = "STRONG";
+        strengthLabel.style.color = "var(--green)";
+        strengthAscii.style.color = "var(--green)";
+      }
+    }
+
+    function generate() {
+      if (currentMode === "random") {
+        generateRandomPassword();
+      } else {
+        generateMeaningfulPassword();
+      }
+    }
+
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        currentMode = tab.dataset.mode;
+        modeFlag.textContent = currentMode;
+        tabs.forEach((t) => {
+          const isActive = t === tab;
+          t.classList.toggle("active", isActive);
+          t.setAttribute("aria-selected", String(isActive));
+        });
+        panelRandom.classList.toggle("active", currentMode === "random");
+        panelMeaningful.classList.toggle("active", currentMode === "meaningful");
+        errorEl.textContent = "";
+        generate();
+      });
+    });
+
+    copyBtn.addEventListener("click", async () => {
+      if (!passwordEl.value) return;
+      try {
+        await navigator.clipboard.writeText(passwordEl.value);
+      } catch {
+        passwordEl.select();
+        document.execCommand("copy");
+      }
+      copyBtn.textContent = "[COPIED]";
+      setTimeout(() => (copyBtn.textContent = "[COPY]"), 1500);
+    });
+
+    lengthEl.addEventListener("input", () => {
+      lengthValEl.textContent = `${lengthEl.value} chars`;
+      generate();
+    });
+
+    mMaxLenEl.addEventListener("input", () => {
+      mMaxLenValEl.textContent = `${mMaxLenEl.value} chars`;
+      generate();
+    });
+
+    descriptionEl.addEventListener("input", () => {
+      updateKeywordCount();
+      generate();
+    });
+
+    [...Object.values(toggles), mCapitalize, mNumber, mSymbol, mLeetspeak, separatorEl].forEach((el) => {
+      el.addEventListener("change", generate);
+    });
+
+    generateBtn.addEventListener("click", generate);
+
+    generate();
+  </script>
+</body>
+</html>
